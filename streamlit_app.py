@@ -11,9 +11,7 @@ import pandas as pd
 import numpy as np
 import yfinance as yf
 from datetime import datetime
-import plotly.graph_objects as go
 from typing import Dict, List, Tuple
-import time
 
 # Page config
 st.set_page_config(
@@ -31,24 +29,6 @@ st.markdown("""
         font-weight: bold;
         text-align: center;
         color: #1f77b4;
-    }
-    .metric-card {
-        background-color: #f0f2f6;
-        padding: 20px;
-        border-radius: 10px;
-        margin: 10px 0;
-    }
-    .score-high {
-        color: #00cc00;
-        font-weight: bold;
-    }
-    .score-medium {
-        color: #ff9900;
-        font-weight: bold;
-    }
-    .score-low {
-        color: #cc0000;
-        font-weight: bold;
     }
 </style>
 """, unsafe_allow_html=True)
@@ -81,9 +61,8 @@ class Stage2Scanner:
     def __init__(self):
         self.sp500_data = None
         
-    @st.cache_data(ttl=3600)
-    def download_data(_self, symbols: List[str]) -> Dict[str, pd.DataFrame]:
-        """Download stock data with caching"""
+    def download_data(self, symbols: List[str]) -> Dict[str, pd.DataFrame]:
+        """Download stock data"""
         data = {}
         progress_bar = st.progress(0)
         status_text = st.empty()
@@ -107,11 +86,9 @@ class Stage2Scanner:
         """Scan stocks for Stage 2 setups"""
         symbols = STOCK_UNIVERSES[universe]
         
-        # Download S&P 500
         st.info("📊 Downloading S&P 500 benchmark...")
         self.sp500_data = yf.Ticker('^GSPC').history(period='1y')
         
-        # Download stocks
         st.info(f"📥 Downloading {len(symbols)} stocks...")
         stock_data = self.download_data(symbols)
         
@@ -140,9 +117,7 @@ class Stage2Scanner:
                         'Price': round(current_price, 2),
                         'RS Score': rs_score,
                         '% from High': base_info['pct_from_high'],
-                        'Volatility': base_info['volatility'],
-                        'MA50': base_info['ma50'],
-                        'MA200': base_info['ma200']
+                        'Volatility': base_info['volatility']
                     })
                 
                 if is_breakout:
@@ -150,9 +125,8 @@ class Stage2Scanner:
                         'Symbol': symbol,
                         'Price': round(current_price, 2),
                         'RS Score': rs_score,
-                        'Pivot': breakout_info['pivot'],
-                        'Breakout %': breakout_info['breakout_pct'],
-                        'Vol Ratio': breakout_info['volume_ratio']
+                        'Vol Ratio': breakout_info['volume_ratio'],
+                        'Breakout %': breakout_info['breakout_pct']
                     })
                 
                 progress_bar.progress((i + 1) / len(stock_data))
@@ -201,9 +175,7 @@ class Stage2Scanner:
             
             return is_base, {
                 'pct_from_high': round(pct_from_high, 2),
-                'volatility': round(volatility, 2),
-                'ma50': round(ma50, 2),
-                'ma200': round(ma200, 2)
+                'volatility': round(volatility, 2)
             }
         except:
             return False, {}
@@ -224,9 +196,8 @@ class Stage2Scanner:
             )
             
             return is_breakout, {
-                'pivot': round(pivot, 2),
-                'breakout_pct': round(breakout_pct, 2),
-                'volume_ratio': round(volume_ratio, 2)
+                'volume_ratio': round(volume_ratio, 2),
+                'breakout_pct': round(breakout_pct, 2)
             }
         except:
             return False, {}
@@ -248,19 +219,16 @@ class EnhancedVCPScanner:
             if hist.empty or len(hist) < 200:
                 return {'symbol': symbol, 'error': 'Insufficient data'}
             
-            # Download SPY if needed
             if self.spy_hist is None:
                 self.spy_hist = yf.Ticker('SPY').history(period='1y')
             
             hist = self._calculate_indicators(hist)
             current_price = hist['Close'].iloc[-1]
             
-            # Analysis
             rs_score = self._get_institutional_rs(hist, self.spy_hist)
             is_tight, is_vudu, range_pct = self._check_vcp_tightness(hist)
             trend_pass, trend_score = self._trend_template(hist)
             
-            # Trading plan
             pivot = hist['High'].tail(20).max()
             stop_loss = pivot * 0.95
             risk_per_share = pivot - stop_loss
@@ -268,7 +236,6 @@ class EnhancedVCPScanner:
             risk_amt = self.account_balance * 0.01
             shares = int(risk_amt / risk_per_share) if risk_per_share > 0 else 0
             
-            # Score
             score = self._calculate_score(trend_pass, is_tight, is_vudu, rs_score, ms_data)
             
             return {
@@ -386,13 +353,10 @@ class EnhancedVCPScanner:
 # ============================================================================
 
 def main():
-    # Header
     st.markdown('<h1 class="main-header">📈 Ultimate Stock Scanner</h1>', unsafe_allow_html=True)
     st.markdown("---")
     
-    # Sidebar
     with st.sidebar:
-        st.image("https://via.placeholder.com/300x100/1f77b4/ffffff?text=Stock+Scanner", use_container_width=True)
         st.markdown("### ⚙️ Configuration")
         
         scanner_mode = st.radio(
@@ -405,9 +369,8 @@ def main():
         account_balance = st.number_input("Account Balance ($)", value=100000, step=10000)
         
         st.markdown("---")
-        st.info("💡 **Tip:** Start with Stage 2 scanner for broad discovery, then use VCP for deep analysis!")
+        st.info("💡 **Tip:** Start with Stage 2 scanner for broad discovery!")
     
-    # Main content based on selection
     if scanner_mode == "🌎 Stage 2 (Broad Market)":
         show_stage2_scanner()
     elif scanner_mode == "💎 MarketSurge + Stage 2":
@@ -437,18 +400,13 @@ def show_stage2_scanner():
         
         st.success(f"✅ Scan complete! Found {len(df_bases)} bases and {len(df_breakouts)} breakouts")
         
-        # Display results in tabs
         tab1, tab2 = st.tabs(["📋 Forming Bases", "🚀 Breaking Out"])
         
         with tab1:
             st.subheader(f"Forming Bases ({len(df_bases)})")
             if len(df_bases) > 0:
-                st.dataframe(
-                    df_bases.style.background_gradient(subset=['RS Score'], cmap='RdYlGn'),
-                    use_container_width=True
-                )
+                st.dataframe(df_bases, use_container_width=True)
                 
-                # Download button
                 csv = df_bases.to_csv(index=False)
                 st.download_button(
                     "📥 Download Bases CSV",
@@ -457,15 +415,12 @@ def show_stage2_scanner():
                     "text/csv"
                 )
             else:
-                st.info("No bases found in current scan")
+                st.info("No bases found")
         
         with tab2:
             st.subheader(f"Breaking Out ({len(df_breakouts)})")
             if len(df_breakouts) > 0:
-                st.dataframe(
-                    df_breakouts.style.background_gradient(subset=['RS Score'], cmap='RdYlGn'),
-                    use_container_width=True
-                )
+                st.dataframe(df_breakouts, use_container_width=True)
                 
                 csv = df_breakouts.to_csv(index=False)
                 st.download_button(
@@ -475,11 +430,11 @@ def show_stage2_scanner():
                     "text/csv"
                 )
             else:
-                st.info("No breakouts found in current scan")
+                st.info("No breakouts found")
 
 
 def show_marketsurge_scanner():
-    """Tab 2: MarketSurge Scanner"""
+    """Tab 2: MarketSurge Scanner - FIXED VERSION"""
     st.header("💎 MarketSurge + Stage 2 Scanner")
     st.markdown("Upload MarketSurge CSV for enhanced analysis")
     
@@ -487,51 +442,56 @@ def show_marketsurge_scanner():
     
     if uploaded_file is not None:
         try:
-            # Try reading with utf-8-sig encoding
-            df = pd.read_csv(uploaded_file, encoding='utf-8-sig')
-        except:
-            # Fallback to default encoding
-            uploaded_file.seek(0)
-            df = pd.read_csv(uploaded_file)
+            # Try multiple encodings
+            try:
+                df = pd.read_csv(uploaded_file, encoding='utf-8-sig')
+            except:
+                uploaded_file.seek(0)
+                try:
+                    df = pd.read_csv(uploaded_file, encoding='utf-8')
+                except:
+                    uploaded_file.seek(0)
+                    df = pd.read_csv(uploaded_file, encoding='latin-1')
+        except Exception as e:
+            st.error(f"Error reading file: {e}")
+            return
         
         st.success(f"✅ Loaded {len(df)} stocks from MarketSurge")
         
-        # Detect column format
+        # Detect columns
         has_comp = 'Comp Rating' in df.columns
         has_rs = 'RS Rating' in df.columns
         has_eps = 'EPS Rating' in df.columns
+        has_ad = 'A/D Rating' in df.columns
         
-        # Show quality breakdown
+        # Show metrics
         st.subheader("📊 Quality Breakdown")
         
-        col1, col2, col3, col4 = st.columns(4)
+        cols = st.columns(4)
         
         if has_comp:
             df['Comp_Numeric'] = pd.to_numeric(df['Comp Rating'], errors='coerce').fillna(0).astype(int)
             
-            with col1:
+            with cols[0]:
                 elite_99 = len(df[df['Comp_Numeric'] == 99])
-                st.metric("Comp 99 (Perfect)", elite_99)
+                st.metric("Comp 99", elite_99)
             
-            with col2:
+            with cols[1]:
                 elite_95 = len(df[df['Comp_Numeric'] >= 95])
-                st.metric("Comp 95-99 (Elite)", elite_95)
+                st.metric("Comp 95+", elite_95)
             
-            with col3:
+            with cols[2]:
                 avg_comp = df['Comp_Numeric'].mean()
-                st.metric("Avg Comp Rating", f"{avg_comp:.1f}")
+                st.metric("Avg Comp", f"{avg_comp:.1f}")
         
         if has_rs:
             df['RS_Numeric'] = pd.to_numeric(df['RS Rating'], errors='coerce').fillna(0).astype(int)
-            with col4:
+            with cols[3]:
                 avg_rs = df['RS_Numeric'].mean()
-                st.metric("Avg RS Rating", f"{avg_rs:.1f}")
+                st.metric("Avg RS", f"{avg_rs:.1f}")
         
-        # Show column info
-        st.info(f"📋 Detected columns: {', '.join(df.columns[:10])}..." if len(df.columns) > 10 else f"📋 Columns: {', '.join(df.columns)}")
-        
-        # A/D Rating distribution (if available)
-        if 'A/D Rating' in df.columns:
+        # A/D Distribution
+        if has_ad:
             st.subheader("💰 Accumulation/Distribution")
             ad_counts = df['A/D Rating'].value_counts().sort_index(ascending=False)
             st.bar_chart(ad_counts)
@@ -539,51 +499,46 @@ def show_marketsurge_scanner():
         # Top picks
         st.subheader("🎯 Top Picks")
         
-        if has_comp and 'A/D Rating' in df.columns:
-            st.markdown("**Comp 99 + Strong A/D**")
+        if has_comp and has_ad:
             top_picks = df[
                 (df['Comp_Numeric'] == 99) & 
                 (df['A/D Rating'].isin(['A+', 'A', 'A-']))
-            ]
+            ].sort_values('RS_Numeric' if has_rs else 'Comp_Numeric', ascending=False).head(20)
             
             if len(top_picks) > 0:
-                display_cols = ['Symbol', 'Name', 'Current Price', 'Comp Rating', 'RS Rating', 'A/D Rating', 'SMR Rating']
-                available_cols = [col for col in display_cols if col in top_picks.columns]
+                display_cols = ['Symbol', 'Name', 'Current Price']
+                if has_comp:
+                    display_cols.append('Comp Rating')
+                if has_rs:
+                    display_cols.append('RS Rating')
+                if has_eps:
+                    display_cols.append('EPS Rating')
+                if has_ad:
+                    display_cols.append('A/D Rating')
                 
-                st.dataframe(
-                    top_picks[available_cols],
-                    use_container_width=True
-                )
+                available_cols = [col for col in display_cols if col in top_picks.columns]
+                st.dataframe(top_picks[available_cols], use_container_width=True)
             else:
-                st.info("No Comp 99 + Strong A/D stocks in this export")
+                st.info("No Comp 99 + Strong A/D stocks")
         
         elif has_rs:
-            st.markdown("**High RS Rating (90+)**")
-            top_rs = df[df['RS_Numeric'] >= 90].sort_values('RS_Numeric', ascending=False).head(20)
-            
-            display_cols = ['Symbol', 'Name', 'Current Price', 'RS Rating', 'EPS Rating']
-            if has_comp:
-                display_cols.append('Comp Rating')
-            if 'A/D Rating' in df.columns:
-                display_cols.append('A/D Rating')
-            
+            top_rs = df.nlargest(20, 'RS_Numeric')
+            display_cols = ['Symbol', 'Name', 'Current Price', 'RS Rating']
+            if has_eps:
+                display_cols.append('EPS Rating')
             available_cols = [col for col in display_cols if col in top_rs.columns]
-            
-            st.dataframe(
-                top_rs[available_cols],
-                use_container_width=True
-            )
+            st.dataframe(top_rs[available_cols], use_container_width=True)
         
-        # Full data preview
+        # Full data
         st.subheader("📄 All Data Preview")
-        st.dataframe(df.head(20), use_container_width=True)
+        st.dataframe(df.head(50), use_container_width=True)
         
-        # Download processed data
+        # Download
         csv = df.to_csv(index=False)
         st.download_button(
-            "📥 Download Full Data CSV",
+            "📥 Download Full CSV",
             csv,
-            f"marketsurge_processed_{datetime.now().strftime('%Y%m%d')}.csv",
+            f"marketsurge_{datetime.now().strftime('%Y%m%d')}.csv",
             "text/csv"
         )
 
@@ -593,29 +548,29 @@ def show_vcp_scanner(account_balance: float):
     st.header("🎯 Enhanced VCP Scanner")
     st.markdown("Deep Minervini analysis with position sizing")
     
-    # Input symbols
     symbols_input = st.text_input(
         "Enter symbols (comma-separated):",
         "NVDA, AAPL, MSFT, GOOGL, TSLA"
     )
     
-    symbols = [s.strip().upper() for s in symbols_input.split(',')]
+    symbols = [s.strip().upper() for s in symbols_input.split(',') if s.strip()]
     
-    # Optional MarketSurge upload
-    st.markdown("**Optional:** Upload MarketSurge CSV for bonus points")
     ms_file = st.file_uploader("Upload MarketSurge CSV (Optional)", type=['csv'], key='vcp_ms')
     
     ms_data_dict = None
     if ms_file:
-        ms_df = pd.read_csv(ms_file, encoding='utf-8-sig')
-        ms_data_dict = {}
-        for _, row in ms_df.iterrows():
-            ms_data_dict[row['Symbol']] = {
-                'Comp': int(row['Comp Rating']),
-                'A/D': row['A/D Rating'],
-                'SMR': row['SMR Rating']
-            }
-        st.success(f"✅ Loaded MarketSurge data for {len(ms_data_dict)} stocks")
+        try:
+            ms_df = pd.read_csv(ms_file, encoding='utf-8-sig')
+            ms_data_dict = {}
+            for _, row in ms_df.iterrows():
+                ms_data_dict[row['Symbol']] = {
+                    'Comp': int(pd.to_numeric(row['Comp Rating'], errors='coerce')) if 'Comp Rating' in row else 0,
+                    'A/D': row['A/D Rating'] if 'A/D Rating' in row else '',
+                    'SMR': row['SMR Rating'] if 'SMR Rating' in row else ''
+                }
+            st.success(f"✅ Loaded MarketSurge data for {len(ms_data_dict)} stocks")
+        except:
+            st.warning("Could not load MarketSurge data")
     
     analyze_button = st.button("🔍 Analyze Stocks", type="primary", use_container_width=True)
     
@@ -646,28 +601,28 @@ def show_vcp_scanner(account_balance: float):
             
             st.success(f"✅ Analyzed {len(results)} stocks")
             
-            # Top pick
+            # Best setup
             best = df_results.iloc[0]
             
             st.markdown("### 🏆 Best Setup")
             
-            col1, col2, col3, col4 = st.columns(4)
+            cols = st.columns(4)
             
-            with col1:
+            with cols[0]:
                 st.metric("Symbol", best['symbol'])
                 st.metric("Score", f"{best['score']}/100")
             
-            with col2:
+            with cols[1]:
                 st.metric("Price", f"${best['price']}")
-                st.metric("RS Score", f"{best['rs_score']:.1f}")
+                st.metric("RS", f"{best['rs_score']:.1f}")
             
-            with col3:
+            with cols[2]:
                 st.metric("Trend", f"{best['trend_score']}/6")
-                st.metric("VCP Tight", "✓" if best['is_tight'] else "✗")
+                st.metric("VCP", "✓" if best['is_tight'] else "✗")
             
-            with col4:
+            with cols[3]:
                 st.metric("Pivot", f"${best['pivot']}")
-                st.metric("Position", f"{best['shares']} shares")
+                st.metric("Shares", best['shares'])
             
             # All results
             st.markdown("### 📊 All Results")
@@ -675,13 +630,7 @@ def show_vcp_scanner(account_balance: float):
             display_cols = ['symbol', 'price', 'score', 'rs_score', 'trend_score', 
                            'is_tight', 'is_vudu', 'pivot', 'shares']
             
-            if ms_data_dict:
-                display_cols.extend(['comp', 'ad'])
-            
-            st.dataframe(
-                df_results[display_cols].style.background_gradient(subset=['score'], cmap='RdYlGn'),
-                use_container_width=True
-            )
+            st.dataframe(df_results[display_cols], use_container_width=True)
             
             # Download
             csv = df_results.to_csv(index=False)
@@ -692,7 +641,7 @@ def show_vcp_scanner(account_balance: float):
                 "text/csv"
             )
         else:
-            st.warning("No valid results found")
+            st.warning("No valid results")
 
 
 if __name__ == "__main__":
