@@ -486,53 +486,102 @@ def show_marketsurge_scanner():
     uploaded_file = st.file_uploader("📤 Upload MarketSurge CSV", type=['csv'])
     
     if uploaded_file is not None:
-        df = pd.read_csv(uploaded_file, encoding='utf-8-sig')
+        try:
+            # Try reading with utf-8-sig encoding
+            df = pd.read_csv(uploaded_file, encoding='utf-8-sig')
+        except:
+            # Fallback to default encoding
+            uploaded_file.seek(0)
+            df = pd.read_csv(uploaded_file)
         
         st.success(f"✅ Loaded {len(df)} stocks from MarketSurge")
+        
+        # Detect column format
+        has_comp = 'Comp Rating' in df.columns
+        has_rs = 'RS Rating' in df.columns
+        has_eps = 'EPS Rating' in df.columns
         
         # Show quality breakdown
         st.subheader("📊 Quality Breakdown")
         
-        col1, col2, col3 = st.columns(3)
+        col1, col2, col3, col4 = st.columns(4)
         
-        df['Comp_Numeric'] = df['Comp Rating'].astype(int)
+        if has_comp:
+            df['Comp_Numeric'] = pd.to_numeric(df['Comp Rating'], errors='coerce').fillna(0).astype(int)
+            
+            with col1:
+                elite_99 = len(df[df['Comp_Numeric'] == 99])
+                st.metric("Comp 99 (Perfect)", elite_99)
+            
+            with col2:
+                elite_95 = len(df[df['Comp_Numeric'] >= 95])
+                st.metric("Comp 95-99 (Elite)", elite_95)
+            
+            with col3:
+                avg_comp = df['Comp_Numeric'].mean()
+                st.metric("Avg Comp Rating", f"{avg_comp:.1f}")
         
-        with col1:
-            elite_99 = len(df[df['Comp_Numeric'] == 99])
-            st.metric("Comp 99 (Perfect)", elite_99)
+        if has_rs:
+            df['RS_Numeric'] = pd.to_numeric(df['RS Rating'], errors='coerce').fillna(0).astype(int)
+            with col4:
+                avg_rs = df['RS_Numeric'].mean()
+                st.metric("Avg RS Rating", f"{avg_rs:.1f}")
         
-        with col2:
-            elite_95 = len(df[df['Comp_Numeric'] >= 95])
-            st.metric("Comp 95-99 (Elite)", elite_95)
+        # Show column info
+        st.info(f"📋 Detected columns: {', '.join(df.columns[:10])}..." if len(df.columns) > 10 else f"📋 Columns: {', '.join(df.columns)}")
         
-        with col3:
-            avg_comp = df['Comp_Numeric'].mean()
-            st.metric("Avg Comp Rating", f"{avg_comp:.1f}")
-        
-        # A/D Rating distribution
-        st.subheader("💰 Accumulation/Distribution")
-        ad_counts = df['A/D Rating'].value_counts()
-        st.bar_chart(ad_counts)
+        # A/D Rating distribution (if available)
+        if 'A/D Rating' in df.columns:
+            st.subheader("💰 Accumulation/Distribution")
+            ad_counts = df['A/D Rating'].value_counts().sort_index(ascending=False)
+            st.bar_chart(ad_counts)
         
         # Top picks
-        st.subheader("🎯 Top Picks (Comp 99 + Strong A/D)")
-        top_picks = df[
-            (df['Comp_Numeric'] == 99) & 
-            (df['A/D Rating'].isin(['A+', 'A', 'A-']))
-        ]
+        st.subheader("🎯 Top Picks")
         
-        if len(top_picks) > 0:
+        if has_comp and 'A/D Rating' in df.columns:
+            st.markdown("**Comp 99 + Strong A/D**")
+            top_picks = df[
+                (df['Comp_Numeric'] == 99) & 
+                (df['A/D Rating'].isin(['A+', 'A', 'A-']))
+            ]
+            
+            if len(top_picks) > 0:
+                display_cols = ['Symbol', 'Name', 'Current Price', 'Comp Rating', 'RS Rating', 'A/D Rating', 'SMR Rating']
+                available_cols = [col for col in display_cols if col in top_picks.columns]
+                
+                st.dataframe(
+                    top_picks[available_cols],
+                    use_container_width=True
+                )
+            else:
+                st.info("No Comp 99 + Strong A/D stocks in this export")
+        
+        elif has_rs:
+            st.markdown("**High RS Rating (90+)**")
+            top_rs = df[df['RS_Numeric'] >= 90].sort_values('RS_Numeric', ascending=False).head(20)
+            
+            display_cols = ['Symbol', 'Name', 'Current Price', 'RS Rating', 'EPS Rating']
+            if has_comp:
+                display_cols.append('Comp Rating')
+            if 'A/D Rating' in df.columns:
+                display_cols.append('A/D Rating')
+            
+            available_cols = [col for col in display_cols if col in top_rs.columns]
+            
             st.dataframe(
-                top_picks[['Symbol', 'Name', 'Comp Rating', 'A/D Rating', 'SMR Rating', 'Current Price']],
+                top_rs[available_cols],
                 use_container_width=True
             )
-        else:
-            st.info("No Comp 99 + Strong A/D stocks in this export")
+        
+        # Full data preview
+        st.subheader("📄 All Data Preview")
+        st.dataframe(df.head(20), use_container_width=True)
         
         # Download processed data
         csv = df.to_csv(index=False)
         st.download_button(
-            "📥 Download Processed Data",
+            "📥 Download Full Data CSV",
             csv,
             f"marketsurge_processed_{datetime.now().strftime('%Y%m%d')}.csv",
             "text/csv"
